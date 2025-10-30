@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Terminal — Secure Console</title>
+<style>
+  :root{
+    --bg:#020203;
+    --panel:#07120b;
+    --text:#00ff88;
+    --muted:#0a7a4c88;
+  }
+  html,body{height:100%;margin:0;font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, "Roboto Mono", "Courier New", monospace;background:var(--bg);}
+  .wrap{
+    display:flex;align-items:center;justify-content:center;height:100%;padding:20px;
+  }
+  .terminal{
+    width:100%;max-width:980px;height:72vh;background:linear-gradient(180deg,#04110a 0%, #06120a 100%);border-radius:12px;box-shadow:0 12px 50px rgba(0,0,0,.7);
+    padding:18px;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;border:1px solid rgba(0,0,0,.6);
+  }
+  .term-top{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+  .dot{width:12px;height:12px;border-radius:50%;}
+  .red{background:#ff5f56}.yellow{background:#ffbd2e}.green{background:#27c93f}
+  .title{flex:1;color:#9fdab1;font-size:14px}
+  .controls button{background:transparent;border:1px solid rgba(159,218,177,.12);color:var(--muted);padding:6px 10px;border-radius:8px;cursor:pointer;margin-left:8px}
+  .screen{flex:1;background:transparent;color:var(--text);font-size:14px;line-height:1.45;overflow:auto;padding:10px;border-radius:8px;white-space:pre-wrap;}
+  .line {opacity:0; transform:translateY(6px); animation:fadeIn .25s forwards; }
+  @keyframes fadeIn { to { opacity:1; transform:none; } }
+  .status{font-size:12px;color:rgba(0,255,136,0.18);margin-top:8px}
+  .overlay {
+    position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg, rgba(0,0,0,.25), rgba(0,0,0,.6));
+    color:#fff;font-size:18px;backdrop-filter: blur(6px);visibility:hidden;opacity:0;transition:.2s;
+  }
+  .overlay.show{visibility:visible;opacity:1}
+  .btnbar{display:flex;gap:8px}
+  .small{font-size:12px;color:#8fbfa3}
+  .copybtn{padding:6px 8px;border-radius:6px;background:#0b3d25;color:#bfffd1;border:none;cursor:pointer}
+  a.credits{color:#8fbfa3;text-decoration:none}
+  @media (max-width:520px){
+    .terminal{height:86vh;padding:12px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="terminal" role="region" aria-label="Fake terminal">
+    <div class="term-top">
+      <div style="display:flex;gap:6px;align-items:center">
+        <span class="dot red"></span>
+        <span class="dot yellow"></span>
+        <span class="dot green"></span>
+      </div>
+      <div class="title">Secure Console — session: <span id="sessionId">init</span></div>
+      <div class="btnbar controls">
+        <button id="stopBtn">Stop</button>
+        <button id="clearBtn">Clear</button>
+        <button id="copyBtn" class="copybtn">Copy HTML</button>
+      </div>
+    </div>
+
+    <div id="screen" class="screen" aria-live="polite"></div>
+<div class="status"><span id="statText">Initializing secure modules</span>  ·  <span class="small">Press "Stop" to pause animation</span></div>
+  </div>
+</div>
+
+<script>
+(function(){
+  // Simple fake log generator
+  const screen = document.getElementById('screen');
+  const statText = document.getElementById('statText');
+  const session = document.getElementById('sessionId');
+  const stopBtn = document.getElementById('stopBtn');
+  const clearBtn = document.getElementById('clearBtn');
+  const copyBtn = document.getElementById('copyBtn');
+
+  session.textContent = Math.random().toString(36).slice(2,10).toUpperCase();
+
+  const keywords = [
+    "auth","init","payload","spawn","root","probe","encrypt","decrypt","handshake",
+    "latency","sync","fork","cache","dump","restore","socket","listen","exec",
+    "perm","bind","trace","inject","hash","nonce","signature","query","commit"
+  ];
+
+  const hosts = ["10.4.12.3","192.168.0.11","172.16.254.1","13.250.12.90","185.82.216.200","gh0st.node","core-gw"];
+  const users = ["sys","admin","operator","daemon","nexus","delta"];
+  let running = true;
+
+  function rand(min,max){ return Math.floor(Math.random()*(max-min+1))+min }
+  function hex(len){ let s=""; for(let i=0;i<len;i++) s += "0123456789abcdef"[rand(0,15)]; return s }
+  function pick(arr){ return arr[rand(0, arr.length-1)] }
+
+  function makeLine(){
+    const t = Date.now();
+    const type = rand(0,100);
+    if (type < 12) {
+      return `[${new Date().toLocaleTimeString()}] ${pick(users)}@${pick(hosts)}: ${pick(keywords)} => ${hex(rand(6,18))}`;
+    } else if (type < 30) {
+      return `[${new Date().toLocaleTimeString()}] SOCKET ${hex(8)} <-> ${pick(hosts)}:${rand(1000,65535)} [OK]`;
+    } else if (type < 55) {
+      return `[${new Date().toLocaleTimeString()}] TRACE ${hex(12)} ${pick(keywords).toUpperCase()} ${rand(0,1)?'SUCCESS':'FAIL'}`;
+    } else if (type < 75) {
+      return `[${new Date().toLocaleTimeString()}] DB QUERY user=${pick(users)} limit=${rand(1,999)} result=${rand(0,9999)}`;
+    } else {
+      return `[${new Date().toLocaleTimeString()}] [DEBUG] mem:${rand(10,990)}MB / ${rand(256,16384)}MB pid=${rand(100,99999)} id=${hex(6)}`;
+    }
+  }
+
+  function appendLine(text){
+    const el = document.createElement('div');
+    el.className = 'line';
+    // random small chance to include garbled characters
+    if (Math.random() < 0.13){
+      const garble = hex(rand(6,30));
+      el.textContent = text + '  ' + garble;
+    } else {
+      el.textContent = text;
+    }
+    screen.appendChild(el);
+    // keep scroll to bottom
+    screen.scrollTop = screen.scrollHeight;
+    // limit lines
+    while(screen.children.length > 700) screen.removeChild(screen.firstChild);
+  }
+
+  // generate bursts
+  let interval = null;
+  function start(){
+    if (interval) return;
+    interval = setInterval(()=>{
+      if(!running) return;
+      const burst = rand(1,4);
+      for(let i=0;i<burst;i++){
+        appendLine(makeLine());
+      }
+// occasionally change status
+      if(Math.random() < 0.18){
+        statText.textContent = ['Syncing modules','Handshake OK','Bypassing firewall','Payload queued','Scanning ports','Kernel interface ready'][rand(0,5)];
+      }
+    }, rand(220,520));
+  }
+  start();
+
+  stopBtn.addEventListener('click', ()=>{
+    running = !running;
+    stopBtn.textContent = running ? 'Stop' : 'Resume';
+    statText.textContent = running ? 'Resumed' : 'Paused';
+  });
+
+  clearBtn.addEventListener('click', ()=>{
+    screen.innerHTML = '';
+    statText.textContent = 'Cleared buffer';
+  });
+
+  copyBtn.addEventListener('click', ()=>{
+    const html = document.documentElement.outerHTML;
+    navigator.clipboard?.writeText(html).then(()=>{
+      copyBtn.textContent = 'Copied!';
+      setTimeout(()=>copyBtn.textContent='Copy HTML',900);
+    }).catch(()=>{ copyBtn.textContent = 'Failed'; setTimeout(()=>copyBtn.textContent='Copy HTML',900); });
+  });
+
+  // keyboard shortcut: press "H" to toggle high-speed mode
+  window.addEventListener('keydown', (e)=>{
+    if (e.key === 'h' || e.key === 'H'){
+      clearInterval(interval);
+      interval = null;
+      const fast = setInterval(()=>{
+        if(!running) return;
+        for(let i=0;i<6;i++) appendLine(makeLine());
+      }, 120);
+      setTimeout(()=>{
+        clearInterval(fast);
+        start();
+      }, 4000);
+    }
+  });
+
+  // initial filler lines
+  for(let i=0;i<12;i++) appendLine(makeLine());
+
+})();
+</script>
+</body>
+</html>
